@@ -1,11 +1,10 @@
 #include <atomic>
 
-#include "U8g2lib.h"
-#include "clib/u8x8.h"
 #include "common.h"
 #include "colors.h"
 #include "codes.h"
 #include "config.h"
+#include "lcd_ui.h"
 #include "platform.h"
 
 #ifndef __FW_VERSION__
@@ -39,16 +38,12 @@ String inputBuffer = "";
 uint8_t pendingI2C0Sda = 0;
 uint8_t pendingI2C0Scl = 0;
 
-// NOTE: Replace with your specific display if needed
-U8G2 displayInstance = U8G2_SSD1306_128X32_UNIVISION_F_2ND_HW_I2C(U8G2_R0, U8X8_PIN_NONE);
-Display display(SSD1306_DISP_ADDRESS, PIN_SDA_DISP, PIN_SCL_DISP, displayInstance);
-
 Config cfg;
-RuntimeState runtimeState(display);
+RuntimeState runtimeState;
 
 void print(const char* header, const char *text, int durationMs = 0) {
+    (void)durationMs;
     Serial.printf("%s: %s\r\n", header, text);
-    runtimeState.display()->printMessage(header, text, durationMs);
 }
 
 void printFwVersion(bool startup = false) {
@@ -57,9 +52,6 @@ void printFwVersion(bool startup = false) {
     // Only delay the print on startup
     print("FW", fwString, startup ? 2000 : 0);
     free(fwString);
-    if (startup) {
-        runtimeState.display()->printMessage("Presented by", "xboxresearch.com");
-    }
 }
 
 void printHelp() {
@@ -74,8 +66,6 @@ void printHelp() {
     Serial.println("\r\nPOST modifiers:");
     Serial.println("  ts      - Toggle showing timestamps");
     Serial.println("  colors  - Print colors over serial");
-    Serial.println("  rotate  - Rotate display");
-    Serial.println("  mirror  - Mirror display");
     Serial.println("\r\nConfig:");
     Serial.println("  config  - Show config");
     Serial.println("  save    - Save config");
@@ -112,10 +102,6 @@ void handleRepl() {
                 inputBuffer.trim();
                 if (inputBuffer == "post") {
                     runtimeState.setCurrentState(STATE_POST_MONITOR);
-                } else if (inputBuffer == "rotate") {
-                    runtimeState.setCurrentState(STATE_DISPLAY_ROTATE);
-                } else if (inputBuffer == "mirror") {
-                    runtimeState.setCurrentState(STATE_DISPLAY_MIRROR);
                 } else if (inputBuffer == "colors") {
                     runtimeState.setCurrentState(STATE_TOGGLE_COLORS);
                 } else if (inputBuffer == "ts") {
@@ -168,7 +154,6 @@ void printRegisters() {
 
 void printCode(uint64_t code, CodeFlavor flavor, uint64_t timestamp) {
     const char *flavor_str = getStringForCodeFlavor(flavor);
-    runtimeState.display()->printCode(code, flavor_str);
     
     // Color is only printed if `printColors` is set
     PRINT_COLOR(COLOR_FLAVOR, Serial.print(flavor_str))
@@ -288,27 +273,29 @@ void setup() {
     // message just waits in the mailbox until loop1() picks it up.
     sendMessageToCore1(packSetI2C0PinsMsg(cfg.getXboxSdaPin(), cfg.getXboxSclPin()));
 
-    if (runtimeState.begin()) {
-        Serial.println("SSD1306 Display detected :)");
-        // Set display rotation
-        runtimeState.display()->setRotation(
-            cfg.isRotationPortrait()
-            ? DISPLAY_PORTRAIT
-            : DISPLAY_LANDSCAPE
-        );
-        runtimeState.display()->setMirroring(cfg.isDisplayMirrored());
-    } else {
-        Serial.println("No display detected :(");
-    }
+    runtimeState.begin();
 
     printFwVersion(true);
     Serial.println("POST Reader I2C");
+
+    lcdUiBegin(FW_VERSION);
 
     platformStartCore1();
 }
 
 void loop() {
     platformPumpCore1();
+
+    // Drain the POST code queue every iteration, regardless of state, so the
+    // queue never backs up. Codes are only echoed to serial while monitoring.
+    while (!runtimeState.isPostCodeQueueEmpty()) {
+        if (runtimeState.popPostCode(&currentSegData)) {
+            lcdUiPush(currentSegData);
+            if (runtimeState.getCurrentState() == STATE_POST_MONITOR) {
+                printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
+            }
+        }
+    }
 
     switch (runtimeState.getCurrentState()) {
         case STATE_RETURN_TO_REPL:
@@ -328,15 +315,7 @@ void loop() {
             if (!postMonitorRunning) {
                 postMonitorRunning = true;
                 sendMessageToCore1(RESET_TIMESTAMP);
-                runtimeState.display()->clear();
                 Serial.println("Entering POST monitoring mode. Press CTRL+C to exit.");
-            }
-
-            // Process all codes in the queue
-            while (!runtimeState.isPostCodeQueueEmpty()) {
-                if(runtimeState.popPostCode(&currentSegData)) {
-                    printCode(currentSegData.code, currentSegData.flavor, currentSegData.timestamp);
-                }
             }
             break;
         case STATE_LAST_CODES:
@@ -347,18 +326,6 @@ void loop() {
             Serial.printf("OS : 0x%llx\r\n", runtimeState.getCachedCode(CODE_IDX_OS));
             Serial.println("------------------");
             runtimeState.setCurrentState(STATE_POST_MONITOR);
-            break;
-        case STATE_DISPLAY_ROTATE:
-            runtimeState.display()->toggleRotation();
-            cfg.toggleRotationPortrait();
-            print("Notice", "Display rotated");
-            runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
-            break;
-        case STATE_DISPLAY_MIRROR:
-            runtimeState.display()->toggleMirroring();
-            cfg.toggleDisplayMirrored();
-            print("Notice", "Display mirrored");
-            runtimeState.setCurrentState(STATE_RETURN_TO_REPL);
             break;
         case STATE_TOGGLE_TIMESTAMP:
             cfg.togglePostPrintTimestamps();
@@ -372,8 +339,6 @@ void loop() {
             break;
         case STATE_CONFIG_SHOW:
             print("Notice", "Showing config");
-            Serial.printf("Display mirrored:       %s\r\n", cfg.isDisplayMirrored() ? "ON" : "OFF");
-            Serial.printf("Disp rotation portrait: %s\r\n", cfg.isRotationPortrait() ? "ON" : "OFF");
             Serial.printf("Print timestamps:       %s\r\n", cfg.isPostPrintTimestamps() ? "ON" : "OFF");
             Serial.printf("Print colors:           %s\r\n", cfg.isSerialPrintColors() ? "ON" : "OFF");
             Serial.printf("I2C0 pins (Xbox bus):   SDA=%u SCL=%u\r\n", cfg.getXboxSdaPin(), cfg.getXboxSclPin());
@@ -401,6 +366,9 @@ void loop() {
             char msg[64];
             if (!platformSupportsI2C0PinChange()) {
                 print("Error", "I2C0 pins are fixed in hardware on this platform");
+            } else if (isReservedPin(pendingI2C0Sda) || isReservedPin(pendingI2C0Scl)) {
+                snprintf(msg, sizeof(msg), "SDA=%u SCL=%u is reserved (LCD/buttons), choose another pin", pendingI2C0Sda, pendingI2C0Scl);
+                print("Error", msg);
             } else if (!isValidI2C0Pins(pendingI2C0Sda, pendingI2C0Scl)) {
                 snprintf(msg, sizeof(msg), "SDA=%u SCL=%u is not a valid I2C0 pin pair", pendingI2C0Sda, pendingI2C0Scl);
                 print("Error", msg);
@@ -435,6 +403,9 @@ void loop() {
                 break;
         }
     }
+
+    // Refresh the LCD UI every iteration (core 0 only).
+    lcdUiPoll();
 }
 
 /* CORE 0 END */

@@ -31,6 +31,21 @@ static_assert(isValidI2C0Pins(4, 5), "GPIO4/5 must be valid I2C0 pins on RP2040"
 static_assert(!isValidI2C0Pins(2, 3), "GPIO2/3 belong to I2C1, not I2C0");
 static_assert(!isValidI2C0Pins(1, 0), "SDA/SCL roles are fixed per pin, can't be swapped");
 
+// LCD (I2C1) bus pins come from build_flags (PIN_SDA_DISP / PIN_SCL_DISP).
+// The three UI buttons are fixed GPIO assignments; PIN_BTN_4 is reserved for
+// future use and is currently unconnected.
+#define PIN_BTN_1 14
+#define PIN_BTN_2 15
+#define PIN_BTN_3 18
+#define PIN_BTN_4 19
+
+// Pins used by the LCD backpack and the buttons must not be reassigned to the
+// Xbox I2C0 bus (the REPL "i2c0" command), otherwise they would conflict.
+static inline constexpr bool isReservedPin(uint8_t pin) {
+    return pin == PIN_BTN_1 || pin == PIN_BTN_2 || pin == PIN_BTN_3 || pin == PIN_BTN_4
+        || pin == PIN_SDA_DISP || pin == PIN_SCL_DISP;
+}
+
 #elif defined(ARDUINO_ARCH_ESP32)
 
 #include <esp_timer.h>
