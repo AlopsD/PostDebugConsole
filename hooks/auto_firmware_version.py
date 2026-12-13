@@ -4,14 +4,21 @@ import subprocess
 Import("env")
 
 def get_firmware_specifier_build_flag():
-    # Either TAG_NAME on clean tree matching the tag
-    # Or TAG_NAME-dev if changes since last annotated tag were made
-    ret = subprocess.run(["git", "describe", "--dirty=-dev", "--tags", "--abbrev=0"], stdout=subprocess.PIPE, text=True)
-    ret.check_returncode()
+    # Tag name on a clean tree, or TAG-dirty when there are local changes.
+    # `--always` falls back to the abbreviated commit hash when no tags exist,
+    # so the build never hard-fails just because the clone has no tags.
+    build_version = "dev"
+    try:
+        ret = subprocess.run(
+            ["git", "describe", "--tags", "--always", "--dirty"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        ret.check_returncode()
+        build_version = ret.stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        build_version = "dev"
 
-    build_version = ret.stdout.strip()
     build_flag = "-D __FW_VERSION__=\\\"" + build_version + "\\\""
-    print ("Firmware Revision: " + build_version)
+    print("Firmware Revision: " + build_version)
     return (build_flag)
 
 def get_build_date_build_flag():

@@ -4,11 +4,7 @@
 #include <Wire.h>
 #include <cppQueue.h>
 #include "codes.h"
-#include "display.h"
 #include "platform.h"
-
-/* DISPLAY */
-#define SSD1306_DISP_ADDRESS 0x3C
 
 /* MAX6958 emulation */
 #define MAX6958_ADDRESS 0x38
@@ -33,8 +29,6 @@ enum State {
     STATE_LAST_CODES,
     STATE_TOGGLE_TIMESTAMP,
     STATE_TOGGLE_COLORS,
-    STATE_DISPLAY_MIRROR,
-    STATE_DISPLAY_ROTATE,
     STATE_CONFIG_SHOW,
     STATE_CONFIG_SAVE,
     STATE_PRINT_VERSION,
@@ -111,15 +105,21 @@ static const char *getNameForMAX6958Register(uint8_t reg) {
 
 class RuntimeState {
 public:
-    RuntimeState(Display display);
+    RuntimeState();
 
     bool begin();
 
     inline void setCurrentState(State state) { currentState = state; }
     inline State getCurrentState() { return currentState; }
 
-    inline void setRegister(uint8_t reg, uint8_t value) { registers[reg] = value; }
-    inline uint8_t getRegister(uint8_t reg) { return registers[reg]; }
+    inline void setRegister(uint8_t reg, uint8_t value) {
+        if (reg < MAX6958_REGISTER_SIZE) {
+            registers[reg] = value;
+        }
+    }
+    inline uint8_t getRegister(uint8_t reg) {
+        return reg < MAX6958_REGISTER_SIZE ? registers[reg] : 0;
+    }
 
     inline void resetTimestamp() { prevPrintedTimestamp = 0; }
     inline uint64_t nextPrintedTimestampDelta(uint64_t ts) {
@@ -127,8 +127,6 @@ public:
         prevPrintedTimestamp = ts;
         return result;
     }
-
-    inline Display *display() { return &_display; }
 
     inline uint8_t getXboxSdaPin() { return xboxSdaPin; }
     inline uint8_t getXboxSclPin() { return xboxSclPin; }
@@ -228,12 +226,11 @@ private:
     uint64_t codeCache[CODE_IDX_MAX] = {0};
 
     State currentState = STATE_POST_MONITOR;
-    uint8_t registers[MAX6958_REGISTER_SIZE];
+    uint8_t registers[MAX6958_REGISTER_SIZE] = {0};
     bool initialized = false;
     uint8_t xboxSdaPin = PIN_SDA_XBOX;
     uint8_t xboxSclPin = PIN_SCL_XBOX;
 
-    Display  _display;
     // Create a queue for POST codes
     cppQueue _postCodeQueue;
 
