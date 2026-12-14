@@ -1,0 +1,7 @@
+FLAVOR;CODIGO;TIPO;NOME;DESC_FAT;DESC_ONS;DESC_ONX;DESC_SER
+# EXEMPLO - substituir pela base real
+CPU;0000AAAA;Power;EC_POWER;Falha de energia detectada.;Energia instavel.;;Power rail fora do esperado.
+SP;0000BBBB;Bridge;SB_INIT;Southbridge nao respondeu.;"Erro no; barramento do southbridge.";Southbridge timeout.;SB sem resposta.
+SMC;0000CCCC;Thermal;THRM;Sensor de temperatura falhou.;Sobreaquecimento detectado.;Temp fora do limite.;;
+OS;0000DDDD;Boot;BOOTMGR;Gerenciador de boot nao encontrado.;Boot falhou no estagio 2.;BootMgr ausente.;Assinatura invalida.
+CPU;0000EEEE;Clock;CLK_GEN;Clock generator com defeito.;;Falha no clock PLL.;Clock nao estabilizou.

@@ -3,5 +3,4 @@
 .zed
 .cache
 compile_commands.json
-data
 .idea
